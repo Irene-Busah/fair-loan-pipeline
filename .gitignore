@@ -221,3 +221,27 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+
+
+
+# ---- Project specific ----
+
+# Data: keep the folders, ignore the contents
+data/raw/*
+data/reference/*
+data/production/*
+!data/**/.gitkeep
+
+# Generated reports and plots
+reports/*
+!reports/.gitkeep
+
+# MLflow tracking files
+mlruns/
+mlartifacts/
+mlflow.db*
+
+# macOS
+.DS_Store
+
