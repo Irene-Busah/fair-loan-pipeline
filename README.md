@@ -49,13 +49,17 @@ An end-to-end machine learning pipeline that predicts loan approval, audits the 
 | Keep other extreme values, such as high incomes | They are plausible, and tree models are not very sensitive to extreme values. |
 | Use macro F1 and ROC-AUC, not accuracy | Rejecting everyone would score 78% accuracy but only 0.44 macro F1. |
 | Use stratified splits | Every split keeps the 22% approval rate. |
-| Gate on gender and three age bands (`<25`, `25-34`, `35+`) | With a separate 45+ band, a fair model would fail the 0.05 limit about 19% of the time by chance, against 0.1% with three bands. |
+| Gate on gender and three age bands (`<25`, `25-34`, `35+`) | With a separate 45+ band, a fair model would fail the 0.05 limit about 10% of the time by chance, against almost never with three bands. |
 | Report education and 45+ without gating on them | The smallest groups are too small for a reliable pass or fail. |
 | Exclude gender from the model inputs | It adds no signal and other features do not reveal it. It is kept for auditing only. |
 | Exclude age from the model inputs | Using it directly is hard to justify in lending, and removing age and gender did not reduce macro F1 (0.90 either way). It is kept for auditing only. |
 | Set the minimum macro F1 (SLA) at 0.85 | It is well above the 0.71 scored by a simple "no previous default" rule, and leaves a 0.05 margin below the 0.90 the model achieves. |
 | Mitigate bias by reweighting the training data | It does not need an applicant's age or gender to make a decision. A threshold optimizer does, and it gave no clear fairness gain in our tests while lowering macro F1. |
 | Block promotion on low macro F1 as well as on unfairness | A model that is fair but inaccurate should not go live either. |
+| Simulate an economic downturn | Lower incomes, higher rates and lower credit scores shift together, which is more realistic than random changes. The bank also starts rejecting loans above 35% of income. |
+| Hold out 30% of the data, not 20% | The held-out data also becomes the simulated production batch, and a larger batch gave more stable retraining results. |
+| Detect drift with statistical tests (Kolmogorov-Smirnov and chi-square, p < 0.05) | They answer whether a change is statistically significant. |
+| Compute rolling F1 over windows of 2,000 applicants | Smaller windows would react more to chance. |
 
 ## Assumptions and limitations
 

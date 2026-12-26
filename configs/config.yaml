@@ -11,7 +11,7 @@ paths:
 
 data:
   max_age: 100          # older applicants are data errors
-  test_size: 0.2
+  test_size: 0.3        # large enough to learn from as the production batch
 
 features:
   target: loan_status
@@ -64,9 +64,21 @@ explainability:
     - cb_person_cred_hist_length
   top_n: 5              # warn if a proxy is among this many top features
 
+simulation:             # economic downturn; the first three are averages per applicant
+  income_drop: 0.15     # 15% lower income
+  interest_rate_rise: 1.5  # percentage points
+  credit_score_drop: 20 # points
+  max_loan_share: 0.35  # stricter rule: reject loans above 35% of income
+
 monitoring:
+  significance_level: 0.05 # a feature has drifted if its p-value is below this
   max_drift_share: 0.30 # retrain if more than 30% of features drift
   min_f1: 0.85          # our SLA: retrain below this, and never promote below it
+  f1_window: 2000       # applicants in each rolling F1 window
+  f1_step: 500          # move the window forward by this many applicants
+
+retraining:
+  test_size: 0.5        # share of the production batch kept to test the new model
 
 mlflow:
   tracking_uri: sqlite:///mlflow.db

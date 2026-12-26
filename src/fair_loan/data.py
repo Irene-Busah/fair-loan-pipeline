@@ -13,11 +13,11 @@ def load_data(path, config):
     return data[data["person_age"] <= config["data"]["max_age"]].reset_index(drop=True)
 
 
-def split_data(data, config):
+def split_data(data, test_size, config):
     """Return training and test sets with the same approval rate."""
     return train_test_split(
         data,
-        test_size=config["data"]["test_size"],
+        test_size=test_size,
         stratify=data[config["features"]["target"]],
         random_state=config["random_seed"],
     )
