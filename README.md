@@ -55,6 +55,7 @@ An end-to-end machine learning pipeline that predicts loan approval, audits the 
 | Exclude age from the model inputs | Using it directly is hard to justify in lending, and removing age and gender did not reduce macro F1 (0.90 either way). It is kept for auditing only. |
 | Set the minimum macro F1 (SLA) at 0.85 | It is well above the 0.71 scored by a simple "no previous default" rule, and leaves a 0.05 margin below the 0.90 the model achieves. |
 | Mitigate bias by reweighting the training data | It does not need an applicant's age or gender to make a decision. A threshold optimizer does, and it gave no clear fairness gain in our tests while lowering macro F1. |
+| Block promotion on low macro F1 as well as on unfairness | A model that is fair but inaccurate should not go live either. |
 
 ## Assumptions and limitations
 

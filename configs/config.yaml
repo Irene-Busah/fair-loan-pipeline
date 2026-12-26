@@ -7,6 +7,7 @@ paths:
   reference_data: data/reference/reference.csv
   production_data: data/production/production.csv
   reports_dir: reports
+  mlflow_artifacts: mlartifacts
 
 data:
   max_age: 100          # older applicants are data errors
@@ -57,9 +58,15 @@ fairness:
       edges: [0, 24, 34, 44, 100]
       labels: ["<25", "25-34", "35-44", "45+"]
 
+explainability:
+  proxies:              # model inputs that reveal an applicant's age
+    - person_emp_exp
+    - cb_person_cred_hist_length
+  top_n: 5              # warn if a proxy is among this many top features
+
 monitoring:
   max_drift_share: 0.30 # retrain if more than 30% of features drift
-  min_f1: 0.85          # retrain if macro F1 falls below this (our SLA)
+  min_f1: 0.85          # our SLA: retrain below this, and never promote below it
 
 mlflow:
   tracking_uri: sqlite:///mlflow.db
