@@ -54,12 +54,14 @@ An end-to-end machine learning pipeline that predicts loan approval, audits the 
 | Exclude gender from the model inputs | It adds no signal and other features do not reveal it. It is kept for auditing only. |
 | Exclude age from the model inputs | Using it directly is hard to justify in lending, and removing age and gender did not reduce macro F1 (0.90 either way). It is kept for auditing only. |
 | Set the minimum macro F1 (SLA) at 0.85 | It is well above the 0.71 scored by a simple "no previous default" rule, and leaves a 0.05 margin below the 0.90 the model achieves. |
+| Mitigate bias by reweighting the training data | It does not need an applicant's age or gender to make a decision. A threshold optimizer does, and it gave no clear fairness gain in our tests while lowering macro F1. |
 
 ## Assumptions and limitations
 
 - **Interest rate:** we assume `loan_int_rate` is a rate quoted before the approval decision. If it were set afterwards, using it would be data leakage.
 - **Credit score:** `credit_score` shows almost no relationship with approval overall (AUC 0.49). Among applicants with no previous default, higher scores are linked to *fewer* approvals (AUC 0.40). This is the opposite of what we would expect in lending, so results may not carry over to real loan data.
 - **Age proxies:** work experience and credit history reveal age, so removing age would not remove its influence. We audit predictions by age band instead.
+- **Small mitigation effect:** the baseline is already within the 0.05 limit, so reweighting changes little. In repeated cross-validation, the average age gap went from 0.028 to 0.026, with no loss in macro F1.
 
 ## Project structure
 
