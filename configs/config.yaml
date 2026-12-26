@@ -1,0 +1,67 @@
+# All pipeline settings live here. Paths are relative to the project root.
+
+random_seed: 42
+
+paths:
+  raw_data: data/raw/loan_data.csv
+  reference_data: data/reference/reference.csv
+  production_data: data/production/production.csv
+  reports_dir: reports
+
+data:
+  max_age: 100          # older applicants are data errors
+  test_size: 0.2
+
+features:
+  target: loan_status
+  prediction: prediction
+  numerical:
+    - person_income
+    - person_emp_exp
+    - loan_amnt
+    - loan_int_rate
+    - loan_percent_income
+    - cb_person_cred_hist_length
+    - credit_score
+  categorical:
+    - person_education
+    - person_home_ownership
+    - loan_intent
+    - previous_loan_defaults_on_file
+  audit_only:           # kept for the fairness audit, never given to the model
+    - person_gender
+    - person_age
+
+model:
+  cv_folds: 5
+  params:               # passed to XGBClassifier
+    n_estimators: 300
+    max_depth: 5
+    learning_rate: 0.1
+    subsample: 0.8
+    colsample_bytree: 0.8
+
+fairness:
+  max_disparity: 0.05   # demographic parity difference allowed by the gate
+  gate_on:
+    - person_gender
+    - age_group
+  report_only:
+    - person_education
+    - age_group_detailed
+  age_bands:            # upper age of each band is inclusive
+    age_group:
+      edges: [0, 24, 34, 100]
+      labels: ["<25", "25-34", "35+"]
+    age_group_detailed:
+      edges: [0, 24, 34, 44, 100]
+      labels: ["<25", "25-34", "35-44", "45+"]
+
+monitoring:
+  max_drift_share: 0.30 # retrain if more than 30% of features drift
+  min_f1: 0.85          # retrain if macro F1 falls below this (our SLA)
+
+mlflow:
+  tracking_uri: sqlite:///mlflow.db
+  experiment: fair-loan
+  model_name: fair-loan-classifier
