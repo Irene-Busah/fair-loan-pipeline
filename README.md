@@ -99,15 +99,16 @@ Each finding comes from the named section of the [EDA notebook](notebooks/01-eda
 
 ### Other decisions
 
-These come from the assessment brief or from side experiments run while building the pipeline.
+These come from the assessment brief, or from tests I ran because the EDA could not settle them. The first three are in the [experiments notebook](notebooks/02-experiments.ipynb).
 
 | Decision | Why |
 |---|---|
-| Mitigate bias by reweighting | It never needs an applicant's age or gender to make a decision. A threshold optimizer does, and in my comparison it lowered macro F1 without a clear fairness gain. |
+| Mitigate bias by reweighting | It never needs an applicant's age or gender to make a decision. A threshold optimizer does. In my comparison it narrowed the age approval gap more (0.022 against 0.028), but had a wider equalized odds gap (0.064 against 0.050) and a slightly lower macro F1 (0.893 against 0.898). |
+| Leave age and gender out of the model | It costs no accuracy: macro F1 is 0.898 with or without them. It does not shrink the gaps either, so every model is still audited by group. |
+| Retrain on new data only | Over 10 splits it averaged 0.851 macro F1, against 0.824 with old and new data together. The old data teaches a rule that no longer applies. |
 | Set the F1 minimum at 0.85 | The baseline scores about 0.90, so this allows for normal variation but still catches real decline. |
 | Also block promotion on low F1 | A model that is fair but inaccurate should not go live either. |
 | Simulate an economic downturn | Incomes fall while rates rise, which is more realistic than random changes. The bank also starts rejecting loans above 35% of income, which changes the approval rule itself. |
-| Retrain on new data only | Adding the old data lowered macro F1, because it teaches a rule that no longer applies. |
 | Hold out 30% of the data | It also becomes the production batch, and a larger batch gave more stable retraining. |
 | Test drift with Kolmogorov-Smirnov and chi-square (p < 0.05) | The brief asks for statistically significant drift. |
 
@@ -117,7 +118,7 @@ These come from the assessment brief or from side experiments run while building
 - **Interest rate:** I assume it is quoted before the decision. If it were set afterwards, using it would be data leakage.
 - **Reweighting had a small effect:** the age gap was already within the limit and only moved from 0.036 to 0.035 for v1, and did not improve for v2. I kept it as a low-cost safeguard, not as proof that bias was removed.
 - **Equalized odds is reported, not gated:** the age gap is about 0.06, so error rates still differ between age bands.
-- **v2 passes narrowly:** it scores 0.860 on test data but averages 0.841 in cross-validation, where each fold trains on less data. I would want more recent data before relying on it.
+- **v2 passes narrowly:** its 0.860 is at the top of the range I saw. Over 10 other splits of the production batch, retrained models averaged 0.851, and half fell below the 0.85 minimum, so the gate would have blocked them. I would want more recent data before relying on v2.
 - **Drift is simulated:** real drift would be less tidy, and true loan outcomes would arrive later than the predictions.
 
 ## Project structure
@@ -131,7 +132,8 @@ fair-loan-pipeline/
 │   ├── reference/           # Reference snapshot for drift checks
 │   └── production/          # Simulated production batch
 ├── notebooks/
-│   └── 01-eda.ipynb         # Data exploration
+│   ├── 01-eda.ipynb         # Data exploration
+│   └── 02-experiments.ipynb # Tests behind the design choices
 ├── src/fair_loan/
 │   ├── config.py            # Load configuration
 │   ├── data.py              # Load, clean and split data
@@ -158,4 +160,5 @@ All thresholds and settings are in [configs/config.yaml](configs/config.yaml).
 - Schedule the monitoring steps with a tool such as Airflow, and send alerts to the team.
 - Package the pipeline with Docker.
 - Add human approval before a new version goes live.
-- Explore ways to reduce the equalized odds gap between age bands.
+- **Monitor fairness in production.** The pipeline audits each model before release, but only drift and F1 afterwards. Tracking the approval and error rate gaps on live batches, and alerting when they pass the limit, would catch a model that becomes unfair later.
+- **Send borderline cases to a person.** Applicants close to the cut-off could be reviewed by a loan officer, with the SHAP explanation alongside, and the outcomes checked by group.
