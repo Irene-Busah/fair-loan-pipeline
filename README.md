@@ -1,67 +1,119 @@
 # Fair Loan Pipeline
 
-An end-to-end machine learning pipeline that predicts loan approval, audits the model for fairness, detects production drift, and retrains under a promotion gate.
+A loan approval model that checks itself: it must prove it is **fair and accurate** before going live, and it **retrains when the world changes**.
 
-I explored the data before building anything, and let the findings drive the design. The full analysis is in the [EDA notebook](notebooks/01-eda.ipynb), and the sections below link each decision back to it.
+I explored the data first and let it drive the design. Every choice below links back to evidence in the [EDA](notebooks/01-eda.ipynb) or [experiments](notebooks/02-experiments.ipynb) notebook.
 
-## Quick start
+## Results at a glance
 
-Requires Python 3.12.
+A simulated economic downturn cut the live model's macro F1 from **0.90 to 0.79**. The pipeline noticed, retrained, and recovered to **0.86**.
 
-```bash
-python3.12 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-pip install -e .
-```
+| | v1-baseline | v2-retrained | Limit |
+|---|---|---|---|
+| Tested on | Normal applicants | Downturn applicants | |
+| Macro F1 | 0.901 | 0.860 | at least 0.85 |
+| Approval gap: gender | 0.005 | 0.007 | at most 0.05 |
+| Approval gap: age | 0.035 | 0.028 | at most 0.05 |
+| **Gate** | **Passed** | **Passed** | |
+| ROC-AUC | 0.978 | 0.963 | reported only |
+| Equalized odds gap: age | 0.061 | 0.058 | reported only |
 
-Download the [dataset from Kaggle](https://www.kaggle.com/datasets/taweilo/loan-approval-classification-data), save it as `data/raw/loan_data.csv`, then run:
+- **Drift:** 4 of 11 features drifted (36%), exactly the four I shifted: income, interest rate, loan share of income and credit score.
+- **Explainability:** previous default drives decisions most. Features that hint at age carry only 2% (v1) and 4% (v2) of the influence.
 
-```bash
-python scripts/run_pipeline.py                                      # full pipeline, under a minute
-python -m pytest                                                    # tests
-mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5001       # model versions, at http://127.0.0.1:5001
-```
+## Design decisions
 
-The drift report is saved to `reports/drift_report.html`, and the SHAP charts to a folder for each model version.
+### Backed by the data
+
+The number in brackets is the section of the [EDA notebook](notebooks/01-eda.ipynb) with the evidence.
+
+- **Clean data:** The data has no missing values, duplicates or inconsistent labels, so I do not fill anything in, and the pipeline rejects incomplete data. (2)
+- **Outliers:** Seven applicants are aged 109 to 144, which is not believable, so I remove them. I keep other extreme values because they are plausible. (3)
+- **Metric:** Only 22% of applicants are approved, so a model that rejects everyone scores 0.78 accuracy but only 0.44 macro F1. I therefore judge the model by macro F1 and use stratified splits. (4)
+- **Model:** Approval jumps from 20% to 55% for the largest loans relative to income. I chose XGBoost because it handles sudden jumps like this. (5)
+- **Drift features:** Loan share of income, interest rate and income are the strongest numerical signals, so I shift them in the drift simulation. (5)
+- **Performance bar:** The rule "no previous default" scores 0.71 macro F1 on its own, so I set the minimum well above it, at 0.85. (6)
+- **Gender:** Nothing in the data reveals an applicant's gender (AUC 0.50). I leave gender out of the model and use it only to check fairness. (7)
+- **Age:** Other features reveal who is under 25 (AUC 0.93), so leaving age out is not enough. I also check fairness by age and measure how much the model relies on those features. (7)
+- **Age groups:** With a separate 45+ group, a fair model would fail the fairness check about 10% of the time by chance. I therefore use three groups: under 25, 25 to 34, and 35 and over. (7)
+
+### Backed by experiments
+
+The evidence is in the [experiments notebook](notebooks/02-experiments.ipynb).
+
+- **Reducing bias:** I chose reweighting. A threshold optimizer narrows the age gap more (0.022 against 0.028), but it needs each applicant's age to decide and has a wider equalized odds gap.
+- **Leaving out age and gender:** This does not cost accuracy, because macro F1 is 0.898 either way.
+- **Retraining data:** I retrain on new data only, which averages 0.851 macro F1. Mixing in old data averages 0.824, because it teaches an outdated approval rule.
+
+### Other choices
+
+- **F1 minimum of 0.85:** The baseline scores 0.90, so this limit allows normal variation but catches real decline.
+- **Accuracy as well as fairness:** The gate checks both, because a fair but inaccurate model should not go live.
+- **30% held-out data:** This becomes the simulated production batch, which must be large enough to retrain on.
+- **Drift tests:** I use Kolmogorov-Smirnov and chi-square tests with p < 0.05, because the brief asks for statistically significant drift.
 
 ## How it works
 
 ```text
-raw data → train v1 → audit → gate → production
-                                         ↓
-              simulated downturn → drift and F1 check
-                                         ↓ alert
-                      train v2 → audit → gate → production
+Prepare → Train → Audit → Register → Gate
+                                      ├── fail → Blocked
+                                      └── pass → Production → Monitor
+                                                                ├── healthy → Keep model
+                                                                └── alert → Retrain → back to Audit
 ```
 
-1. **Train:** fit an XGBoost model and log it to MLflow.
-2. **Audit:** reduce bias by reweighting, measure fairness across groups, and explain decisions with SHAP.
-3. **Gate:** promote the model only if its approval rate gaps are at most 0.05 and its macro F1 is at least 0.85.
-4. **Monitor:** compare a simulated production batch with the reference data using Evidently.
-5. **Retrain:** if more than 30% of features drift or rolling macro F1 falls below 0.85, train a new version and send it through the same audit and gate.
+- **Gate:** passes if approval gaps are at most 0.05 and macro F1 is at least 0.85.
+- **Alert:** fires if over 30% of features drift or rolling macro F1 falls below 0.85.
 
-## Results
+## How I simulated the downturn
 
-| | v1-baseline | v2-retrained |
+I started from the 30% of applicants the baseline never saw (13,498 people), then changed two things:
+
+| Drift | What changed | How |
 |---|---|---|
-| Tested on | Normal applicants | Downturn applicants |
-| Macro F1 | 0.901 | 0.860 |
-| ROC-AUC | 0.978 | 0.963 |
-| Approval rate gap: gender | 0.005 | 0.007 |
-| Approval rate gap: age band | 0.035 | 0.028 |
-| Equalized odds gap: gender | 0.007 | 0.008 |
-| Equalized odds gap: age band | 0.061 | 0.058 |
-| SHAP influence of age proxies | 1.8% | 4.0% |
-| Gate | Passed | Passed |
+| **Covariate:** the applicants | Income | Down 15% on average |
+| | Interest rate | Up 1.5 points on average |
+| | Credit score | Down 20 points on average |
+| | Loan share of income | Recalculated from the new income |
+| **Concept:** the approval rule | Loan decision | Loans above 35% of income are now rejected |
 
-- **Drift was detected:** 4 of 11 features (36%) drifted: income, interest rate, loan share of income and credit score. These are exactly the four that were shifted.
-- **Retraining helped:** on the same downturn applicants, macro F1 rose from 0.790 with v1 to 0.860 with v2.
-- **Decisions rest on financial factors:** previous default is the strongest driver in both versions, and no age proxy is among the top five features.
+- **Realistic:** the changes tell one story, and vary per applicant from half to one and a half times the average.
+- **Subtle:** the shifts are modest, and the approval rate falls from 22% to 18%.
+- **Repeatable:** a fixed seed gives the same batch every run.
 
-## Dataset
+## Run it
 
-45,000 loan applications and 14 variables.
+Requires Python 3.12. Save the [Kaggle dataset](https://www.kaggle.com/datasets/taweilo/loan-approval-classification-data) as `data/raw/loan_data.csv`, then:
+
+```bash
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt && pip install -e .
+
+python scripts/run_pipeline.py    # full pipeline, under a minute
+python -m pytest                  # tests
+mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5000    # model versions, at http://127.0.0.1:5000
+```
+
+Open `reports/drift_report.html` for the drift report. SHAP charts are in `reports/v1-baseline` and `reports/v2-retrained`.
+
+## Limitations
+
+- **v2 passes narrowly.** Over 10 other splits it averaged 0.851, and half would have been blocked. It needs more recent data.
+- **Reweighting changed little.** The gaps were already within the limit, so it is a safeguard, not a fix.
+- **Error rates still differ by age.** The equalized odds gap is about 0.06; it is reported, not gated.
+- **Approvals look unusual.** Approved applicants have lower incomes and higher interest rates. I followed the dataset's definition (1 = approved), but would confirm it with the data owner.
+- **Interest rate is assumed to be known before the decision.** If not, using it would be data leakage.
+
+## Next steps
+
+1. **Monitor fairness in production**, not only before release.
+2. **Send borderline cases to a loan officer**, with the SHAP explanation.
+3. **Schedule and package it** with tools such as Airflow and Docker.
+
+## Reference
+
+<details>
+<summary>Dataset columns (45,000 applications, 14 variables)</summary>
 
 | Column | Description | Type |
 |---|---|---|
@@ -80,48 +132,10 @@ raw data → train v1 → audit → gate → production
 | `previous_loan_defaults_on_file` | Whether the person has previously defaulted | Categorical |
 | `loan_status` (target) | 1 = approved, 0 = rejected | Integer |
 
-## From data to decisions
+</details>
 
-Each finding comes from the named section of the [EDA notebook](notebooks/01-eda.ipynb).
-
-| What the data showed | What I decided | Notebook section |
-|---|---|---|
-| There are no missing values, duplicates or inconsistent labels. | No imputation. The pipeline rejects data with missing values, because they would signal a problem upstream. | Structure and Data Quality |
-| Seven applicants are aged 109 to 144, some with over 100 years of work experience. | Remove applicants over 100. Keep other extreme values, such as high incomes, because they are plausible. | Outliers and Impossible Values |
-| Only 22% of loans are approved. Rejecting everyone scores 0.78 accuracy but 0.44 macro F1. | Use macro F1 and ROC-AUC instead of accuracy, with stratified splits. | Target Balance |
-| Approval jumps from 20% to 55% in the top fifth of loan share of income. | Use XGBoost, because the pattern is not a straight line. | Numerical Features |
-| Credit score looks useless alone (AUC 0.49). Among applicants with no previous default, approval falls from 64% to 36% as the score rises. | This also favours XGBoost, which can combine features. | Numerical and Categorical Features |
-| Loan share of income, interest rate and income are the strongest numerical signals. | Shift these, along with credit score, when simulating drift. | Numerical Features |
-| No applicant with a previous default was approved. This rule alone scores 0.71 macro F1. | The model must clearly beat 0.71, so I set the minimum at 0.85. | Categorical Features |
-| Other features cannot reveal gender (AUC 0.50). | Exclude gender from the model, which fully removes its influence. Keep it for auditing. | Sensitive Groups |
-| Other features can reveal whether someone is under 25 (AUC 0.93). | Exclude age, but do not rely on that alone: audit results by age band and check the age proxies with SHAP. | Sensitive Groups |
-| With a separate 45+ band, a perfectly fair model would fail the 0.05 limit about 10% of the time by chance. With three bands, it almost never would. | Gate on gender and three age bands (`<25`, `25-34`, `35+`). Report 45+ and education without gating on them. | Sensitive Groups |
-
-### Other decisions
-
-These come from the assessment brief, or from tests I ran because the EDA could not settle them. The first three are in the [experiments notebook](notebooks/02-experiments.ipynb).
-
-| Decision | Why |
-|---|---|
-| Mitigate bias by reweighting | It never needs an applicant's age or gender to make a decision. A threshold optimizer does. In my comparison it narrowed the age approval gap more (0.022 against 0.028), but had a wider equalized odds gap (0.064 against 0.050) and a slightly lower macro F1 (0.893 against 0.898). |
-| Leave age and gender out of the model | It costs no accuracy: macro F1 is 0.898 with or without them. It does not shrink the gaps either, so every model is still audited by group. |
-| Retrain on new data only | Over 10 splits it averaged 0.851 macro F1, against 0.824 with old and new data together. The old data teaches a rule that no longer applies. |
-| Set the F1 minimum at 0.85 | The baseline scores about 0.90, so this allows for normal variation but still catches real decline. |
-| Also block promotion on low F1 | A model that is fair but inaccurate should not go live either. |
-| Simulate an economic downturn | Incomes fall while rates rise, which is more realistic than random changes. The bank also starts rejecting loans above 35% of income, which changes the approval rule itself. |
-| Hold out 30% of the data | It also becomes the production batch, and a larger batch gave more stable retraining. |
-| Test drift with Kolmogorov-Smirnov and chi-square (p < 0.05) | The brief asks for statistically significant drift. |
-
-## Assumptions and limitations
-
-- **Meaning of approval:** approved applicants tend to have lower incomes, higher interest rates and larger loans for their income, which is unusual. I followed the dataset's definition (1 = approved), but would confirm it with the data owner before real use.
-- **Interest rate:** I assume it is quoted before the decision. If it were set afterwards, using it would be data leakage.
-- **Reweighting had a small effect:** the age gap was already within the limit and only moved from 0.036 to 0.035 for v1, and did not improve for v2. I kept it as a low-cost safeguard, not as proof that bias was removed.
-- **Equalized odds is reported, not gated:** the age gap is about 0.06, so error rates still differ between age bands.
-- **v2 passes narrowly:** its 0.860 is at the top of the range I saw. Over 10 other splits of the production batch, retrained models averaged 0.851, and half fell below the 0.85 minimum, so the gate would have blocked them. I would want more recent data before relying on v2.
-- **Drift is simulated:** real drift would be less tidy, and true loan outcomes would arrive later than the predictions.
-
-## Project structure
+<details>
+<summary>Project structure</summary>
 
 ```text
 fair-loan-pipeline/
@@ -153,12 +167,6 @@ fair-loan-pipeline/
 └── requirements.txt
 ```
 
-All thresholds and settings are in [configs/config.yaml](configs/config.yaml).
+</details>
 
-## Future improvements
-
-- Schedule the monitoring steps with a tool such as Airflow, and send alerts to the team.
-- Package the pipeline with Docker.
-- Add human approval before a new version goes live.
-- **Monitor fairness in production.** The pipeline audits each model before release, but only drift and F1 afterwards. Tracking the approval and error rate gaps on live batches, and alerting when they pass the limit, would catch a model that becomes unfair later.
-- **Send borderline cases to a person.** Applicants close to the cut-off could be reviewed by a loan officer, with the SHAP explanation alongside, and the outcomes checked by group.
+All settings and limits are in [configs/config.yaml](configs/config.yaml).
