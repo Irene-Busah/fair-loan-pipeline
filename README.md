@@ -1,12 +1,10 @@
 # Fair Loan Pipeline
 
-A loan approval model that checks itself: it must prove it is **fair and accurate** before going live, and it **retrains when the world changes**.
-
-I explored the data first and let it drive the design. Every choice below links back to evidence in the [EDA](notebooks/01-eda.ipynb) or [experiments](notebooks/02-experiments.ipynb) notebook.
+I built a loan approval model that must prove it is **fair and accurate** before going live, and that **retrains itself when the world changes**.
 
 ## Results at a glance
 
-A simulated economic downturn cut the live model's macro F1 from **0.90 to 0.79**. The pipeline noticed, retrained, and recovered to **0.86**.
+I trained a first model (v1) and let it go live only after it passed a fairness and accuracy check. Then I simulated an economic downturn, and its macro F1 dropped from **0.90 to 0.79**. The pipeline noticed, retrained on the new data (v2) and recovered to **0.86**.
 
 | | v1-baseline | v2-retrained | Limit |
 |---|---|---|---|
@@ -18,39 +16,43 @@ A simulated economic downturn cut the live model's macro F1 from **0.90 to 0.79*
 | ROC-AUC | 0.978 | 0.963 | reported only |
 | Equalized odds gap: age | 0.061 | 0.058 | reported only |
 
-- **Drift:** 4 of 11 features drifted (36%), exactly the four I shifted: income, interest rate, loan share of income and credit score.
-- **Explainability:** previous default drives decisions most. Features that hint at age carry only 2% (v1) and 4% (v2) of the influence.
+How to read this:
+
+- **Macro F1** counts approvals and rejections equally. 1 is perfect.
+- **Approval gap** (demographic parity difference) is the largest difference in approval rate between groups. An age gap of 0.035 means 3.5 percentage points.
+- **Equalized odds gap** is the largest difference in error rates between groups.
+- **What drives decisions?** Mostly whether the applicant defaulted before. Features that hint at age carry only 2% (v1) and 4% (v2) of the influence.
 
 ## Design decisions
 
-### Backed by the data
+### What the data told me
 
-The number in brackets is the section of the [EDA notebook](notebooks/01-eda.ipynb) with the evidence.
+There are 45,000 loan applications, and 22% were approved. I explored them first, and the findings shaped the design. The number in brackets is the section of the [EDA notebook](notebooks/01-eda.ipynb) with the evidence.
 
-- **Clean data:** The data has no missing values, duplicates or inconsistent labels, so I do not fill anything in, and the pipeline rejects incomplete data. (2)
-- **Outliers:** Seven applicants are aged 109 to 144, which is not believable, so I remove them. I keep other extreme values because they are plausible. (3)
-- **Metric:** Only 22% of applicants are approved, so a model that rejects everyone scores 0.78 accuracy but only 0.44 macro F1. I therefore judge the model by macro F1 and use stratified splits. (4)
-- **Model:** Approval jumps from 20% to 55% for the largest loans relative to income. I chose XGBoost because it handles sudden jumps like this. (5)
-- **Drift features:** Loan share of income, interest rate and income are the strongest numerical signals, so I shift them in the drift simulation. (5)
-- **Performance bar:** The rule "no previous default" scores 0.71 macro F1 on its own, so I set the minimum well above it, at 0.85. (6)
-- **Gender:** Nothing in the data reveals an applicant's gender (AUC 0.50). I leave gender out of the model and use it only to check fairness. (7)
-- **Age:** Other features reveal who is under 25 (AUC 0.93), so leaving age out is not enough. I also check fairness by age and measure how much the model relies on those features. (7)
-- **Age groups:** With a separate 45+ group, a fair model would fail the fairness check about 10% of the time by chance. I therefore use three groups: under 25, 25 to 34, and 35 and over. (7)
+- **The data is clean.** Nothing is missing, duplicated or inconsistent, so I fill nothing in, and the pipeline rejects incomplete data. (2)
+- **Seven applicants had impossible ages** (109 to 144), so I removed them. Other extreme values are believable, so I kept them. (3)
+- **Rejecting everyone would already be 78% accurate**, but scores only 0.44 macro F1. So I judge the model by macro F1, and keep the same approval rate in every split. (4)
+- **Approval jumps from 20% to 55%** for the largest loans relative to income. So I use XGBoost, which handles sudden jumps well. (5)
+- **Loan share of income, interest rate and income are the strongest numerical signals.** So these are the features I shift in the downturn. (5)
+- **One simple rule, "no previous default", already scores 0.71 macro F1.** So I ask for much more from the model: at least 0.85. (6)
+- **Nothing in the data reveals gender** (AUC 0.50). So I leave it out of the model and use it only to check fairness. (7)
+- **Other features reveal who is under 25** (AUC 0.93), so leaving age out isn't enough. I also check fairness by age, and measure how much the model relies on those features. (7)
+- **Small groups give false alarms.** With a separate 45+ group, a fair model would fail about 10% of the time by chance. So I use three groups: under 25, 25 to 34, and 35 and over. (7)
 
-### Backed by experiments
+### What I tested
 
-The evidence is in the [experiments notebook](notebooks/02-experiments.ipynb).
+Where the data alone couldn't decide, I ran [experiments](notebooks/02-experiments.ipynb).
 
-- **Reducing bias:** I chose reweighting. A threshold optimizer narrows the age gap more (0.022 against 0.028), but it needs each applicant's age to decide and has a wider equalized odds gap.
-- **Leaving out age and gender:** This does not cost accuracy, because macro F1 is 0.898 either way.
-- **Retraining data:** I retrain on new data only, which averages 0.851 macro F1. Mixing in old data averages 0.824, because it teaches an outdated approval rule.
+- **How should I reduce bias?** With reweighting: each applicant gets a training weight that balances group and outcome. A threshold optimizer narrows the age gap more (0.022 against 0.028), but it needs each applicant's age to decide, and its error rates differ more between age groups.
+- **Does leaving out age and gender cost accuracy?** No. Macro F1 is 0.898 either way.
+- **Which data should I retrain on?** Only the new data, which averages 0.851 macro F1. Mixing in old data averages 0.824, because it teaches an outdated approval rule.
 
-### Other choices
+### What I had to choose
 
-- **F1 minimum of 0.85:** The baseline scores 0.90, so this limit allows normal variation but catches real decline.
-- **Accuracy as well as fairness:** The gate checks both, because a fair but inaccurate model should not go live.
-- **30% held-out data:** This becomes the simulated production batch, which must be large enough to retrain on.
-- **Drift tests:** I use Kolmogorov-Smirnov and chi-square tests with p < 0.05, because the brief asks for statistically significant drift.
+- **Why 0.85 as the minimum F1?** v1 scores 0.90, so this allows normal variation but catches real decline.
+- **Why check accuracy as well as fairness?** A fair but inaccurate model should not go live.
+- **Why hold out 30% of the data?** It becomes the downturn batch, which must be large enough to retrain on.
+- **How do I decide that a feature has drifted?** With a Kolmogorov-Smirnov test for numbers and a chi-square test for categories. A p-value below 0.05 means the change is unlikely to be chance.
 
 ## How it works
 
@@ -62,24 +64,19 @@ Prepare → Train → Audit → Register → Gate
                                                                 └── alert → Retrain → back to Audit
 ```
 
-- **Gate:** passes if approval gaps are at most 0.05 and macro F1 is at least 0.85.
-- **Alert:** fires if over 30% of features drift or rolling macro F1 falls below 0.85.
+- **To go live,** a model needs approval gaps of at most 0.05 **and** macro F1 of at least 0.85.
+- **To trigger retraining,** one problem is enough: more than 30% of features drift, **or** rolling macro F1 falls below 0.85.
+
+In my run, both problems appeared: 4 of 11 features drifted (36%), and rolling F1 fell to 0.757.
 
 ## How I simulated the downturn
 
-I started from the 30% of applicants the baseline never saw (13,498 people), then changed two things:
+I take the 30% of applicants v1 never trained on (13,498 people) and change two things:
 
-| Drift | What changed | How |
-|---|---|---|
-| **Covariate:** the applicants | Income | Down 15% on average |
-| | Interest rate | Up 1.5 points on average |
-| | Credit score | Down 20 points on average |
-| | Loan share of income | Recalculated from the new income |
-| **Concept:** the approval rule | Loan decision | Loans above 35% of income are now rejected |
+- **Covariate drift (the applicants change):** on average, income falls 15%, interest rates rise 1.5 points and credit scores drop 20 points. I then recalculate each loan's share of income.
+- **Concept drift (the rule changes):** loans above 35% of income are now rejected.
 
-- **Realistic:** the changes tell one story, and vary per applicant from half to one and a half times the average.
-- **Subtle:** the shifts are modest, and the approval rate falls from 22% to 18%.
-- **Repeatable:** a fixed seed gives the same batch every run.
+The changes are modest and vary from person to person, as they would in real life. Approvals fall from 22% to 18%. The pipeline found exactly the four features I changed, and no others.
 
 ## Run it
 
@@ -134,9 +131,10 @@ All settings and limits are in [configs/config.yaml](configs/config.yaml).
 
 - **v2 passes narrowly.** Over 10 other splits it averaged 0.851, and half would have been blocked. It needs more recent data.
 - **Reweighting changed little.** The gaps were already within the limit, so it is a safeguard, not a fix.
-- **Error rates still differ by age.** The equalized odds gap is about 0.06; it is reported, not gated.
+- **Error rates still differ by age,** by about 6 percentage points. I report this, but the gate does not block on it.
+- **The downturn is simulated.** It shows that the pipeline works, not what a real downturn would look like.
 - **Approvals look unusual.** Approved applicants have lower incomes and higher interest rates. I followed the dataset's definition (1 = approved), but would confirm it with the data owner.
-- **Interest rate is assumed to be known before the decision.** If not, using it would be data leakage.
+- **I assume the interest rate is known before the decision.** If it isn't, using it would be data leakage.
 
 ## Next steps
 
