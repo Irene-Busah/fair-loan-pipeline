@@ -15,18 +15,22 @@ def validate(data, config):
     target = features["target"]
     prediction = features["prediction"]
 
+    # Without every column, the checks below cannot run, so stop here.
     required = model_features(config) + features["audit_only"] + [target]
     missing = [col for col in required if col not in data.columns]
     if missing:
         raise ValueError(f"Missing columns: {missing}")
 
+    # Collect every problem first, so they can all be fixed in one go.
     problems = []
 
+    # No missing values. The EDA found none, so any would signal a data problem.
     for col in required:
         empty = data[col].isna().sum()
         if empty:
             problems.append(f"{col}: {empty} missing values")
 
+    # Numerical columns must hold numbers, and categorical columns must hold text.
     for col in features["numerical"]:
         if not is_numeric_dtype(data[col]):
             problems.append(f"{col}: expected numbers, got {data[col].dtype}")
@@ -35,6 +39,7 @@ def validate(data, config):
         if is_numeric_dtype(data[col]):
             problems.append(f"{col}: expected categories, got {data[col].dtype}")
 
+    # The target and the prediction must be 0 (rejected) or 1 (approved).
     # Predictions only exist after the model has run, so they are optional.
     for col in [target, prediction]:
         if col in data.columns and not data[col].dropna().isin([0, 1]).all():

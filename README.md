@@ -96,46 +96,7 @@ mlflow ui --backend-store-uri sqlite:///mlflow.db --port 5000    # model version
 
 Open `reports/drift_report.html` for the drift report. SHAP charts are in `reports/v1-baseline` and `reports/v2-retrained`.
 
-## Limitations
-
-- **v2 passes narrowly.** Over 10 other splits it averaged 0.851, and half would have been blocked. It needs more recent data.
-- **Reweighting changed little.** The gaps were already within the limit, so it is a safeguard, not a fix.
-- **Error rates still differ by age.** The equalized odds gap is about 0.06; it is reported, not gated.
-- **Approvals look unusual.** Approved applicants have lower incomes and higher interest rates. I followed the dataset's definition (1 = approved), but would confirm it with the data owner.
-- **Interest rate is assumed to be known before the decision.** If not, using it would be data leakage.
-
-## Next steps
-
-1. **Monitor fairness in production**, not only before release.
-2. **Send borderline cases to a loan officer**, with the SHAP explanation.
-3. **Schedule and package it** with tools such as Airflow and Docker.
-
-## Reference
-
-<details>
-<summary>Dataset columns (45,000 applications, 14 variables)</summary>
-
-| Column | Description | Type |
-|---|---|---|
-| `person_age` | Age of the person | Float |
-| `person_gender` | Gender of the person | Categorical |
-| `person_education` | Highest education level | Categorical |
-| `person_income` | Annual income | Float |
-| `person_emp_exp` | Years of employment experience | Integer |
-| `person_home_ownership` | Home ownership status | Categorical |
-| `loan_amnt` | Loan amount requested | Float |
-| `loan_intent` | Purpose of the loan | Categorical |
-| `loan_int_rate` | Loan interest rate | Float |
-| `loan_percent_income` | Loan amount as a share of annual income | Float |
-| `cb_person_cred_hist_length` | Length of credit history in years | Float |
-| `credit_score` | Credit score of the person | Integer |
-| `previous_loan_defaults_on_file` | Whether the person has previously defaulted | Categorical |
-| `loan_status` (target) | 1 = approved, 0 = rejected | Integer |
-
-</details>
-
-<details>
-<summary>Project structure</summary>
+## Project structure
 
 ```text
 fair-loan-pipeline/
@@ -167,6 +128,42 @@ fair-loan-pipeline/
 └── requirements.txt
 ```
 
-</details>
-
 All settings and limits are in [configs/config.yaml](configs/config.yaml).
+
+## Limitations
+
+- **v2 passes narrowly.** Over 10 other splits it averaged 0.851, and half would have been blocked. It needs more recent data.
+- **Reweighting changed little.** The gaps were already within the limit, so it is a safeguard, not a fix.
+- **Error rates still differ by age.** The equalized odds gap is about 0.06; it is reported, not gated.
+- **Approvals look unusual.** Approved applicants have lower incomes and higher interest rates. I followed the dataset's definition (1 = approved), but would confirm it with the data owner.
+- **Interest rate is assumed to be known before the decision.** If not, using it would be data leakage.
+
+## Next steps
+
+1. **Monitor fairness in production**, not only before release, by running the same audit on the live model's decisions.
+2. **Send borderline cases to a loan officer**, with the SHAP explanation.
+3. **Schedule and package it** with tools such as Airflow and Docker.
+
+## Dataset
+
+<details>
+<summary>Dataset columns (45,000 applications, 14 variables)</summary>
+
+| Column | Description | Type |
+|---|---|---|
+| `person_age` | Age of the person | Float |
+| `person_gender` | Gender of the person | Categorical |
+| `person_education` | Highest education level | Categorical |
+| `person_income` | Annual income | Float |
+| `person_emp_exp` | Years of employment experience | Integer |
+| `person_home_ownership` | Home ownership status | Categorical |
+| `loan_amnt` | Loan amount requested | Float |
+| `loan_intent` | Purpose of the loan | Categorical |
+| `loan_int_rate` | Loan interest rate | Float |
+| `loan_percent_income` | Loan amount as a share of annual income | Float |
+| `cb_person_cred_hist_length` | Length of credit history in years | Float |
+| `credit_score` | Credit score of the person | Integer |
+| `previous_loan_defaults_on_file` | Whether the person has previously defaulted | Categorical |
+| `loan_status` (target) | 1 = approved, 0 = rejected | Integer |
+
+</details>

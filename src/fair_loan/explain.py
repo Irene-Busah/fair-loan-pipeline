@@ -10,6 +10,7 @@ from fair_loan.schema import model_features
 def explain_model(pipeline, data, config, output_dir):
     """Save global and local SHAP plots and return a summary of what drives the model."""
     inputs = data[model_features(config)]
+    # A positive SHAP value pushes towards approval, a negative one towards rejection.
     explanation = _shap_values(pipeline, inputs, config)
 
     # Local example: the applicant closest to the approval cut-off.
@@ -21,8 +22,10 @@ def explain_model(pipeline, data, config, output_dir):
         "global": output_dir / "shap_global.png",
         "local": output_dir / "shap_local.png",
     }
+    # Global: which features matter most across all applicants.
     shap.plots.bar(explanation, max_display=len(inputs.columns), show=False)
     _save_plot(plots["global"])
+    # Local: how each feature moved the decision for one applicant.
     shap.plots.waterfall(explanation[borderline], max_display=len(inputs.columns), show=False)
     _save_plot(plots["local"])
 
@@ -31,6 +34,7 @@ def explain_model(pipeline, data, config, output_dir):
     shares = dict(zip(inputs.columns, (influence / influence.sum()).tolist()))
     ranking = sorted(shares, key=shares.get, reverse=True)
 
+    # Gender and age are not inputs, but other features can hint at age. Check their influence.
     settings = config["explainability"]
     top_features = ranking[: settings["top_n"]]
     return {
@@ -43,6 +47,7 @@ def explain_model(pipeline, data, config, output_dir):
 
 def _shap_values(pipeline, inputs, config):
     """Return one SHAP value per original feature, instead of one per encoded column."""
+    # SHAP explains the XGBoost step, which only sees the encoded columns.
     encoded = pipeline["preprocessor"].transform(inputs)
     encoded_names = pipeline["preprocessor"].get_feature_names_out()
     explanation = shap.TreeExplainer(pipeline["model"])(encoded)
@@ -66,5 +71,6 @@ def _shap_values(pipeline, inputs, config):
 
 
 def _save_plot(path):
+    """Save the current plot and close it, so plots do not draw over each other."""
     plt.savefig(path, dpi=150, bbox_inches="tight")
     plt.close()
